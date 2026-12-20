@@ -43,7 +43,7 @@
   #scroller.mirror { transform:scaleX(-1); }
   #scroller.flipv { transform:scaleY(-1); }
   #scroller.mirror.flipv { transform:scale(-1,-1); }
-  #text { position:relative; max-width:1100px; margin:0 auto; padding:50vh 6vw 90vh; line-height:1.55; font-weight:600; word-break:keep-all; }
+  #text { position:relative; max-width:1100px; margin:0 auto; padding:50vh 6vw 90vh; line-height:1.55; font-weight:600; word-break:keep-all; overflow-wrap:anywhere; }
   #text p { margin:0 0 0.6em; }
   .w { transition:color .25s; cursor:pointer; border-radius:6px; }
   .w.done { color:var(--dim); }
@@ -199,15 +199,23 @@ function build() {
       seg.split(/(\s+)/).forEach(tok => {
         if (!tok) return;
         if (/^\s+$/.test(tok)) { p.append(' '); return; }
-        const sp = document.createElement('span');
-        sp.className = 'w';
-        sp.textContent = tok;
-        const idx = words.length;
-        sp.dataset.i = idx;
-        words.push(sp);
-        wordChar.push(chars.length);
-        for (const ch of norm(tok)) { chars.push(ch); charWord.push(idx); }
-        p.append(sp);
+        // 띄어쓰기 없이 긴 덩어리는 8글자씩 잘라서, 화면 끝에서 줄이 바뀌고 페이지도 나눠지게 함
+        const cps = [...tok];
+        const parts = [];
+        if (cps.length > 12) for (let k = 0; k < cps.length; k += 8) parts.push(cps.slice(k, k + 8).join(''));
+        else parts.push(tok);
+        parts.forEach((part, k) => {
+          if (k > 0) p.append(document.createElement('wbr')); // 여기서 줄바꿈 허용
+          const sp = document.createElement('span');
+          sp.className = 'w';
+          sp.textContent = part;
+          const idx = words.length;
+          sp.dataset.i = idx;
+          words.push(sp);
+          wordChar.push(chars.length);
+          for (const ch of norm(part)) { chars.push(ch); charWord.push(idx); }
+          p.append(sp);
+        });
       });
     });
     if (words.length > before) lineStarts.push(before); // 메모뿐인 줄은 줄 넘기기에서 건너뜀
