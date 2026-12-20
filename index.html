@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나는지성현</title>
+<style>
+  :root { --bg:#0b0b0d; --fg:#f4f4f5; --dim:#5b5b63; --accent:#facc15; --panel:#18181b; --line:#27272a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; }
+  button,select,input { font:inherit; }
+  button { background:#27272a; color:var(--fg); border:1px solid #3f3f46; border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button:hover { background:#3f3f46; }
+  button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; }
+
+  /* 편집 화면 */
+  #editor { max-width:960px; margin:0 auto; padding:28px 20px; display:flex; flex-direction:column; gap:16px; height:100%; }
+  .brand { margin:0; font-size:26px; font-weight:800; letter-spacing:-0.5px; color:var(--accent); }
+  .brand small { margin-left:8px; font-size:14px; font-weight:500; color:#a1a1aa; letter-spacing:0; }
+  #sig { position:absolute; top:16px; left:20px; z-index:3; font-size:15px; font-weight:800; letter-spacing:-0.3px;
+    color:var(--accent); opacity:.7; pointer-events:none; }
+  #script { flex:1; min-height:300px; width:100%; resize:vertical; background:var(--panel); color:var(--fg);
+    border:1px solid var(--line); border-radius:12px; padding:18px; font-size:18px; line-height:1.7; }
+  .opts { display:flex; flex-wrap:wrap; gap:14px 22px; align-items:center; background:var(--panel);
+    border:1px solid var(--line); border-radius:12px; padding:14px 18px; font-size:14px; }
+  .opts label { display:flex; align-items:center; gap:8px; }
+  .opts select { background:#27272a; color:var(--fg); border:1px solid #3f3f46; border-radius:6px; padding:4px 8px; }
+  .help { color:#a1a1aa; font-size:13px; line-height:1.7; margin:0; }
+  kbd { background:#27272a; border:1px solid #3f3f46; border-radius:4px; padding:1px 6px; font-size:12px; }
+
+  /* 프롬프터 화면 */
+  #prompter { position:fixed; inset:0; background:var(--bg); }
+  #prompter[hidden], #editor[hidden] { display:none; }
+  #scroller { position:absolute; inset:0; overflow-y:scroll; scrollbar-width:none; }
+  #scroller::-webkit-scrollbar { display:none; }
+  #scroller.mirror { transform:scaleX(-1); }
+  #scroller.flipv { transform:scaleY(-1); }
+  #scroller.mirror.flipv { transform:scale(-1,-1); }
+  #text { position:relative; max-width:1100px; margin:0 auto; padding:50vh 6vw 90vh; line-height:1.55; font-weight:600; word-break:keep-all; }
+  #text p { margin:0 0 0.6em; }
+  .w { transition:color .25s; cursor:pointer; border-radius:6px; }
+  .w.done { color:var(--dim); }
+  .w.cur { color:var(--accent); }
+  #guide { position:absolute; left:0; right:0; height:0; border-top:2px dashed rgba(250,204,21,.35); pointer-events:none; z-index:2; }
+  #guide::before { content:"▶"; position:absolute; left:10px; top:-15px; color:var(--accent); font-size:20px; }
+  #bar { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); z-index:3; display:flex; gap:8px; align-items:center;
+    background:rgba(24,24,27,.92); border:1px solid var(--line); border-radius:14px; padding:8px 10px; font-size:14px;
+    transition:opacity .4s; white-space:nowrap; }
+  #bar.idle { opacity:0; }
+  #status { display:flex; align-items:center; gap:8px; padding:0 8px; color:#a1a1aa; max-width:38vw; overflow:hidden; text-overflow:ellipsis; }
+  #dot { width:10px; height:10px; border-radius:50%; background:#52525b; flex:none; }
+  #dot.on { background:#ef4444; animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.35; } }
+  #heard { color:#d4d4d8; overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+
+<div id="editor">
+  <h1 class="brand">나는지성현 <small>음성 인식 프롬프터</small></h1>
+  <textarea id="script" placeholder="여기에 대본 원고를 붙여넣으세요.&#10;&#10;읽기 시작하면 말하는 위치를 인식해서 화면이 따라 내려갑니다."></textarea>
+  <div class="opts">
+    <label>모드
+      <select id="mode">
+        <option value="voice">음성 인식 (말하는 대로)</option>
+        <option value="auto">자동 스크롤 (일정 속도)</option>
+      </select>
+    </label>
+    <label>언어
+      <select id="lang">
+        <option value="ko-KR">한국어</option>
+        <option value="en-US">English</option>
+        <option value="ja-JP">日本語</option>
+      </select>
+    </label>
+    <label>글자 크기 <input type="range" id="fs" min="28" max="140" value="60"></label>
+    <label>읽는 줄 위치 <input type="range" id="line" min="15" max="60" value="33"></label>
+    <label>자동 속도 <input type="range" id="speed" min="10" max="300" value="60"></label>
+    <label><input type="checkbox" id="mirror"> 좌우 반전 (반사판용)</label>
+    <label><input type="checkbox" id="flipv"> 상하 반전 (반사판용)</label>
+    <button class="primary" id="go">프롬프터 시작 ▶</button>
+  </div>
+  <p class="help">
+    Chrome 또는 Edge에서 열어 주세요 (음성 인식은 이 두 브라우저만 지원). 처음 시작할 때 마이크 권한을 허용해야 합니다.<br>
+    프롬프터 화면 단축키: <kbd>Space</kbd> 시작/일시정지 · <kbd>↑</kbd><kbd>↓</kbd> 위치 수동 조정(자동 모드는 속도) ·
+    <kbd>+</kbd><kbd>-</kbd> 글자 크기 · <kbd>Home</kbd> 처음으로 · <kbd>Esc</kbd> 편집으로 · 단어를 클릭하면 그 위치로 이동
+  </p>
+</div>
+
+<div id="prompter" hidden>
+  <div id="sig">나는지성현</div>
+  <div id="scroller"><div id="text"></div></div>
+  <div id="guide"></div>
+  <div id="bar">
+    <button id="play">▶ 시작</button>
+    <button id="restart" title="처음으로">⏮</button>
+    <button id="smaller">A−</button>
+    <button id="bigger">A+</button>
+    <div id="status"><span id="dot"></span><span id="heard">대기 중</span></div>
+    <button id="back">편집</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// ---------- 설정 저장 ----------
+const SETTINGS = ['mode','lang','fs','line','speed','mirror','flipv'];
+function save() {
+  localStorage.setItem('prompter.script', $('script').value);
+  const o = {};
+  SETTINGS.forEach(k => o[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value);
+  localStorage.setItem('prompter.settings', JSON.stringify(o));
+}
+(function load() {
+  $('script').value = localStorage.getItem('prompter.script') || '';
+  try {
+    const o = JSON.parse(localStorage.getItem('prompter.settings') || '{}');
+    SETTINGS.forEach(k => { if (k in o) $(k).type === 'checkbox' ? ($(k).checked = o[k]) : ($(k).value = o[k]); });
+  } catch {}
+})();
+$('script').addEventListener('input', save);
+SETTINGS.forEach(k => $(k).addEventListener('change', save));
+
+// ---------- 대본 → 단어/글자 색인 ----------
+const norm = s => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+let words = [];      // span 요소들
+let chars = [];      // 정규화된 대본 글자 배열 (공백·문장부호 제거)
+let charWord = [];   // 글자 위치 → 단어 번호
+let wordChar = [];   // 단어 번호 → 첫 글자 위치
+let cpos = 0;        // 다음에 읽을 글자 위치
+let curWord = 0;
+
+function build() {
+  const t = $('text');
+  t.innerHTML = '';
+  words = []; chars = []; charWord = []; wordChar = [];
+  $('script').value.split('\n').forEach(line => {
+    const p = document.createElement('p');
+    if (!line.trim()) p.innerHTML = '&nbsp;';
+    line.split(/(\s+)/).forEach(tok => {
+      if (!tok) return;
+      if (/^\s+$/.test(tok)) { p.append(' '); return; }
+      const sp = document.createElement('span');
+      sp.className = 'w';
+      sp.textContent = tok;
+      const idx = words.length;
+      sp.dataset.i = idx;
+      words.push(sp);
+      wordChar.push(chars.length);
+      for (const ch of norm(tok)) { chars.push(ch); charWord.push(idx); }
+      p.append(sp);
+    });
+    t.append(p);
+  });
+}
+
+function setWord(i) {
+  i = Math.max(0, Math.min(words.length - 1, i));
+  if (!words.length) return;
+  const lo = Math.min(i, curWord), hi = Math.max(i, curWord);
+  for (let k = lo; k <= hi; k++) words[k].classList.toggle('done', k < i);
+  words[curWord]?.classList.remove('cur');
+  words[i].classList.add('cur');
+  words[i].classList.remove('done');
+  curWord = i;
+}
+function jumpToWord(i) {
+  i = Math.max(0, Math.min(words.length - 1, i));
+  cpos = wordChar[i] ?? 0;
+  setWord(i);
+}
+
+// ---------- 음성 → 대본 위치 맞추기 ----------
+function lev(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++)
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+const LOOKAHEAD = 140; // 이만큼(글자) 앞까지 찾아봄 → 한두 문장 건너뛰어도 따라옴
+function match(heard) {
+  const h = [...norm(heard)];
+  if (h.length < 3 || !chars.length) return;
+  const L = Math.min(14, h.length);
+  const tail = h.slice(-L);
+  const maxD = L < 6 ? 0 : Math.floor(L * 0.35);
+  const lo = Math.max(L - 1, cpos - 1);
+  const hi = Math.min(chars.length - 1, cpos + LOOKAHEAD);
+  let best = -1, bestScore = Infinity, bestD = Infinity;
+  for (let e = lo; e <= hi; e++) {
+    const d = lev(tail, chars.slice(e - L + 1, e + 1));
+    const score = d + Math.max(0, e - cpos) * 0.004; // 같은 점수면 가까운 곳 우선
+    if (score < bestScore) { bestScore = score; best = e; bestD = d; }
+  }
+  if (best >= cpos - 1 && bestD <= maxD && best + 1 > cpos) {
+    cpos = best + 1;
+    setWord(charWord[Math.min(cpos, chars.length - 1)] ?? words.length - 1);
+  }
+}
+
+// ---------- 음성 인식 ----------
+let rec = null, playing = false;
+function status(msg) { $('heard').textContent = msg; }
+
+function startRec() {
+  if (!SR) { status('이 브라우저는 음성 인식 미지원 — Chrome/Edge 사용'); stop(); return; }
+  rec = new SR();
+  rec.lang = $('lang').value;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = e => {
+    let s = '';
+    for (let i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
+    status(s.slice(-28) || '듣는 중…');
+    match(s.slice(-60));
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { status('마이크 권한이 거부됨'); stop(); }
+    else if (e.error === 'network') status('네트워크 오류 (음성 인식은 인터넷 필요)');
+  };
+  rec.onend = () => { if (playing && $('mode').value === 'voice') { try { rec.start(); } catch {} } };
+  try { rec.start(); status('듣는 중…'); } catch {}
+}
+
+function play() {
+  playing = true;
+  $('play').textContent = '⏸ 일시정지';
+  $('dot').classList.toggle('on', $('mode').value === 'voice');
+  if ($('mode').value === 'voice') startRec(); else status('자동 스크롤 중');
+}
+function stop() {
+  playing = false;
+  $('play').textContent = '▶ 시작';
+  $('dot').classList.remove('on');
+  if (rec) { rec.onend = null; try { rec.stop(); } catch {} rec = null; }
+  if ($('heard').textContent === '듣는 중…' || $('mode').value === 'auto') status('일시정지');
+}
+const toggle = () => playing ? stop() : play();
+
+// ---------- 스크롤 ----------
+const sc = $('scroller');
+let last = performance.now(), autoPos = 0;
+function lineY() { return innerHeight * $('line').value / 100; }
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!$('prompter').hidden && words.length) {
+    if ($('mode').value === 'voice') {
+      const w = words[curWord];
+      const target = w.offsetTop + w.offsetHeight / 2 - lineY();
+      sc.scrollTop += (target - sc.scrollTop) * Math.min(1, dt * 4);
+    } else if (playing) {
+      autoPos += $('speed').value * dt * (parseFloat($('fs').value) / 60);
+      sc.scrollTop = autoPos;
+      // 읽는 줄에 걸린 단어 표시
+      const y = sc.scrollTop + lineY();
+      let i = curWord;
+      while (i < words.length - 1 && words[i + 1].offsetTop <= y) i++;
+      while (i > 0 && words[i].offsetTop > y) i--;
+      if (i !== curWord) setWord(i);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function applyLook() {
+  $('text').style.fontSize = $('fs').value + 'px';
+  // 상하 반전이면 화면에서 읽는 줄도 아래쪽으로 뒤집힘
+  $('guide').style.top = ($('flipv').checked ? innerHeight - lineY() : lineY()) + 'px';
+  sc.classList.toggle('mirror', $('mirror').checked);
+  sc.classList.toggle('flipv', $('flipv').checked);
+}
+
+// ---------- 화면 전환 / 조작 ----------
+$('go').onclick = () => {
+  if (!$('script').value.trim()) { $('script').focus(); return; }
+  save(); build();
+  $('editor').hidden = true; $('prompter').hidden = false;
+  applyLook();
+  curWord = 0; jumpToWord(0);
+  sc.scrollTop = 0; autoPos = 0;
+  status($('mode').value === 'voice' ? 'Space 또는 ▶ 를 누르고 읽기 시작' : 'Space 또는 ▶ 로 시작');
+};
+$('back').onclick = () => { stop(); $('prompter').hidden = true; $('editor').hidden = false; };
+$('play').onclick = toggle;
+$('restart').onclick = () => { jumpToWord(0); autoPos = 0; sc.scrollTop = 0; };
+const font = d => { $('fs').value = Math.max(28, Math.min(140, +$('fs').value + d)); applyLook(); save(); };
+$('smaller').onclick = () => font(-6);
+$('bigger').onclick = () => font(6);
+$('text').addEventListener('click', e => {
+  const i = e.target.dataset?.i;
+  if (i == null) return;
+  jumpToWord(+i);
+  autoPos = words[+i].offsetTop - lineY();
+});
+// 자동 모드에서 휠로 직접 스크롤하면 위치 반영
+sc.addEventListener('wheel', () => { if ($('mode').value === 'auto') requestAnimationFrame(() => autoPos = sc.scrollTop); }, { passive: true });
+addEventListener('resize', applyLook);
+
+addEventListener('keydown', e => {
+  if ($('prompter').hidden) return;
+  const voice = $('mode').value === 'voice';
+  switch (e.key) {
+    case ' ': e.preventDefault(); toggle(); break;
+    case 'Escape': $('back').click(); break;
+    case 'Home': $('restart').click(); break;
+    case '+': case '=': font(6); break;
+    case '-': case '_': font(-6); break;
+    case 'ArrowDown': e.preventDefault();
+      if (voice) jumpToWord(curWord + 3); else { $('speed').value = +$('speed').value + 10; save(); } break;
+    case 'ArrowUp': e.preventDefault();
+      if (voice) jumpToWord(curWord - 3); else { $('speed').value = +$('speed').value - 10; save(); } break;
+  }
+});
+
+// 컨트롤 바 자동 숨김
+let idleT;
+function wake() { $('bar').classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => playing && $('bar').classList.add('idle'), 2500); }
+addEventListener('mousemove', wake);
+addEventListener('keydown', wake);
+</script>
+</body>
+</html>
