@@ -46,7 +46,7 @@
   #prompter.paged #text { padding:10vh 6vw 18vh; min-height:100%; display:flex; flex-direction:column; justify-content:center; }
   #prompter.paged #guide, #prompter.paged p.blank { display:none; }
   #prompter.paged .w.done, #prompter.paged .w.cur { color:inherit; }
-  #text p[hidden] { display:none; }
+  #text p[hidden], #text .w[hidden] { display:none; }
   .note { color:#60a5fa; opacity:.55; font-size:.5em; font-weight:500; vertical-align:middle; }
   #guide { position:absolute; left:0; right:0; height:0; border-top:2px dashed rgba(250,204,21,.35); pointer-events:none; z-index:2; }
   #guide::before { content:"▶"; position:absolute; left:10px; top:-15px; color:var(--accent); font-size:20px; }
@@ -217,25 +217,35 @@ function jumpToWord(i) {
 }
 
 // ---------- 페이지 모드 ----------
-let pages = [], page = 0; // pages: [첫 줄 번호, 끝 줄 번호]
+// 화면에 실제로 그려진 줄 단위로 나눔 → 줄바꿈 없는 긴 문단도 여러 페이지로 쪼개짐
+let pages = [], page = 0; // pages: [첫 단어 번호, 끝 단어 번호]
 function computePages() {
   const keep = pages[page]?.[0] ?? 0;
+  words.forEach(w => w.hidden = false);
   lineEls.forEach(p => p.hidden = false);
-  const avail = $('scroller').clientHeight * 0.72; // 위아래 여백 빼고 남는 높이
+  const avail = $('scroller').clientHeight * 0.64; // 위아래 여백·문단 간격 빼고 남는 높이
   pages = [];
-  let start = 0, h = 0;
-  lineEls.forEach((p, i) => {
-    const ph = p.offsetHeight + parseFloat(getComputedStyle(p).marginBottom);
-    if (i > start && h + ph > avail) { pages.push([start, i - 1]); start = i; h = 0; }
-    h += ph;
+  let start = 0, top0 = words[0]?.offsetTop ?? 0, prevTop = -1;
+  words.forEach((w, i) => {
+    const t = w.offsetTop;
+    // 새 줄이 시작되는 단어인데 이 줄까지 넣으면 화면을 넘치면 → 여기서 새 페이지
+    if (i > start && t > prevTop && t + w.offsetHeight - top0 > avail) {
+      pages.push([start, i - 1]); start = i; top0 = t;
+    }
+    prevTop = t;
   });
-  if (lineEls.length) pages.push([start, lineEls.length - 1]);
+  if (words.length) pages.push([start, words.length - 1]);
   page = Math.max(0, pages.findIndex(([a, b]) => keep >= a && keep <= b));
   showPage();
 }
+function pageText() {
+  const [a, b] = pages[page] || [0, -1];
+  return words.slice(a, b + 1).map(w => w.textContent).join('');
+}
 function showPage() {
   const [a, b] = pages[page] || [0, -1];
-  lineEls.forEach((p, i) => p.hidden = i < a || i > b);
+  words.forEach((w, i) => w.hidden = i < a || i > b);
+  lineEls.forEach(p => p.hidden = !p.querySelector('.w:not([hidden])'));
   $('scroller').scrollTop = 0;
   status(`페이지 ${page + 1} / ${pages.length}`);
 }
@@ -296,8 +306,7 @@ function prevLine() {
 // 대본의 바로 앞부분에 같은 말이 있으면(실제로 대본을 읽는 중이면) 명령으로 보지 않음
 function inScriptAhead(cmd) {
   if (isPage()) { // 페이지 모드: 지금 화면에 같은 말이 있으면 대본 읽는 중으로 봄
-    const [a, b] = pages[page] || [0, -1];
-    return norm(lineEls.slice(a, b + 1).map(p => p.textContent).join('')).includes(cmd);
+    return norm(pageText()).includes(cmd);
   }
   return chars.slice(Math.max(0, cpos - 4), cpos + 40).join('').includes(cmd);
 }
