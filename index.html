@@ -32,7 +32,7 @@
   /* 프롬프터 화면 */
   #prompter { position:fixed; inset:0; background:var(--bg); }
   #prompter[hidden], #editor[hidden] { display:none; }
-  #scroller { position:absolute; inset:0; overflow-y:scroll; scrollbar-width:none; }
+  #scroller { position:absolute; inset:0; overflow-y:scroll; scrollbar-width:none; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
   #scroller::-webkit-scrollbar { display:none; }
   #scroller.mirror { transform:scaleX(-1); }
   #scroller.flipv { transform:scaleY(-1); }
@@ -42,12 +42,22 @@
   .w { transition:color .25s; cursor:pointer; border-radius:6px; }
   .w.done { color:var(--dim); }
   .w.cur { color:var(--accent); }
+  /* 페이지 모드: 한 화면 분량만 가운데에 보여 줌 */
+  #prompter.paged #text { padding:10vh 6vw 18vh; min-height:100%; display:flex; flex-direction:column; justify-content:center; }
+  #prompter.paged #guide, #prompter.paged p.blank { display:none; }
+  #prompter.paged .w.done, #prompter.paged .w.cur { color:inherit; }
+  #text p[hidden] { display:none; }
+  .note { color:#60a5fa; opacity:.55; font-size:.5em; font-weight:500; vertical-align:middle; }
   #guide { position:absolute; left:0; right:0; height:0; border-top:2px dashed rgba(250,204,21,.35); pointer-events:none; z-index:2; }
   #guide::before { content:"▶"; position:absolute; left:10px; top:-15px; color:var(--accent); font-size:20px; }
   #bar { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); z-index:3; display:flex; gap:8px; align-items:center;
     background:rgba(24,24,27,.92); border:1px solid var(--line); border-radius:14px; padding:8px 10px; font-size:14px;
-    transition:opacity .4s; white-space:nowrap; }
+    transition:opacity .4s; white-space:nowrap; flex-wrap:wrap; justify-content:center; width:max-content; max-width:96vw; }
   #bar.idle { opacity:0; }
+  #bar button.on { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; }
+  #bar .grp { display:flex; align-items:center; gap:6px; padding:0 4px; }
+  #bar .grp[hidden] { display:none; }
+  #speedVal { min-width:52px; text-align:center; color:#d4d4d8; }
   #status { display:flex; align-items:center; gap:8px; padding:0 8px; color:#a1a1aa; max-width:38vw; overflow:hidden; text-overflow:ellipsis; }
   #dot { width:10px; height:10px; border-radius:50%; background:#52525b; flex:none; }
   #dot.on { background:#ef4444; animation:pulse 1.2s infinite; }
@@ -64,6 +74,7 @@
     <label>모드
       <select id="mode">
         <option value="voice">음성 인식 (말하는 대로)</option>
+        <option value="page">페이지 넘기기 ("다음 줄"·"넘어가"로 넘김)</option>
         <option value="auto">자동 스크롤 (일정 속도)</option>
       </select>
     </label>
@@ -79,13 +90,17 @@
     <label>자동 속도 <input type="range" id="speed" min="10" max="300" value="60"></label>
     <label><input type="checkbox" id="mirror"> 좌우 반전 (반사판용)</label>
     <label><input type="checkbox" id="flipv"> 상하 반전 (반사판용)</label>
+    <label><input type="checkbox" id="split" checked> 문장마다 줄바꿈</label>
     <button class="primary" id="go">프롬프터 시작 ▶</button>
   </div>
   <p class="help">
     Chrome 또는 Edge에서 열어 주세요 (음성 인식은 이 두 브라우저만 지원). 처음 시작할 때 마이크 권한을 허용해야 합니다.<br>
     프롬프터 화면 단축키: <kbd>Space</kbd> 시작/일시정지 · <kbd>↑</kbd><kbd>↓</kbd> 위치 수동 조정(자동 모드는 속도) ·
     <kbd>+</kbd><kbd>-</kbd> 글자 크기 · <kbd>Home</kbd> 처음으로 · <kbd>Esc</kbd> 편집으로 · 단어를 클릭하면 그 위치로 이동<br>
-    음성 명령: 읽다가 <b>"다음 줄"</b>이라고 말하면 다음 줄 첫머리로 바로 넘어갑니다
+    줄 넘기기: 음성 <b>"다음 줄"</b>·<b>"넘겨"</b> / 되돌리기: <b>"이전 줄"</b>·<b>"앞 줄"</b> · <kbd>→</kbd><kbd>Enter</kbd><kbd>PageDown</kbd> 다음 줄 · <kbd>←</kbd><kbd>PageUp</kbd> 이전 줄 ·
+    마우스 빈 곳 클릭 = 다음 줄, 더블클릭·오른쪽 클릭 = 이전 줄 · 휠로 스크롤하면 점선 위치부터 다시 따라감<br>
+    <b>페이지 넘기기 모드</b>: 화면에 들어가는 만큼 한 페이지씩 보여 주고, "다음 줄"·"넘어가"·"다음 페이지"라고 말할 때만 넘어갑니다 ("이전 페이지"로 되돌리기). 글자 크기를 바꾸면 페이지를 다시 나눕니다<br>
+    <b>[대괄호]</b> 안 내용은 읽지 않는 메모로 작게 표시되고, 음성 인식은 건너뜁니다 (예: [화면 전환], [자료 화면])
   </p>
 </div>
 
@@ -98,6 +113,13 @@
     <button id="restart" title="처음으로">⏮</button>
     <button id="smaller">A−</button>
     <button id="bigger">A+</button>
+    <span id="speedBox" class="grp">
+      <button id="slower" title="느리게">−</button>
+      <span id="speedVal">속도 60</span>
+      <button id="faster" title="빠르게">+</button>
+    </span>
+    <button id="tMirror" title="좌우 반전">⇋ 좌우</button>
+    <button id="tFlip" title="상하 반전">⇅ 상하</button>
     <div id="status"><span id="dot"></span><span id="heard">대기 중</span></div>
     <button id="back">편집</button>
   </div>
@@ -108,7 +130,7 @@ const $ = id => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 // ---------- 설정 저장 ----------
-const SETTINGS = ['mode','lang','fs','line','speed','mirror','flipv'];
+const SETTINGS = ['mode','lang','fs','line','speed','mirror','flipv','split'];
 function save() {
   localStorage.setItem('prompter.script', $('script').value);
   const o = {};
@@ -132,30 +154,48 @@ let chars = [];      // 정규화된 대본 글자 배열 (공백·문장부호 
 let charWord = [];   // 글자 위치 → 단어 번호
 let wordChar = [];   // 단어 번호 → 첫 글자 위치
 let lineStarts = []; // 각 줄(문단)의 첫 단어 번호
+let lineEls = [];    // 내용 있는 줄(<p>)들 — 페이지 모드에서 페이지로 묶음
+const isPage = () => $('mode').value === 'page';
 let cpos = 0;        // 다음에 읽을 글자 위치
 let curWord = 0;
 
 function build() {
   const t = $('text');
   t.innerHTML = '';
-  words = []; chars = []; charWord = []; wordChar = []; lineStarts = [];
-  $('script').value.split('\n').forEach(line => {
+  words = []; chars = []; charWord = []; wordChar = []; lineStarts = []; lineEls = []; pages = []; page = 0;
+  let text = $('script').value;
+  // 문장 끝(. ? ! … 뒤에 띄어쓰기)에서 자동으로 줄을 나눔. [메모] 안은 건드리지 않음
+  if ($('split').checked)
+    text = text.replace(/(\[[^\]]*\])|([.?!…。？！]+["'”’)]*)[ \t]+(?=\S)/g, (m, note, end) => note ? m : end + '\n');
+  text.split('\n').forEach(line => {
     const p = document.createElement('p');
-    if (!line.trim()) p.innerHTML = '&nbsp;';
-    else lineStarts.push(words.length);
-    line.split(/(\s+)/).forEach(tok => {
-      if (!tok) return;
-      if (/^\s+$/.test(tok)) { p.append(' '); return; }
-      const sp = document.createElement('span');
-      sp.className = 'w';
-      sp.textContent = tok;
-      const idx = words.length;
-      sp.dataset.i = idx;
-      words.push(sp);
-      wordChar.push(chars.length);
-      for (const ch of norm(tok)) { chars.push(ch); charWord.push(idx); }
-      p.append(sp);
+    if (!line.trim()) { p.innerHTML = '&nbsp;'; p.className = 'blank'; }
+    else lineEls.push(p);
+    const before = words.length;
+    // [대괄호] 안은 읽지 않는 메모: 작게 표시하고 음성 맞추기에서 제외
+    line.split(/(\[[^\]]*\])/).forEach(seg => {
+      if (/^\[[^\]]*\]$/.test(seg)) {
+        const n = document.createElement('span');
+        n.className = 'note';
+        n.textContent = seg;
+        p.append(n, ' ');
+        return;
+      }
+      seg.split(/(\s+)/).forEach(tok => {
+        if (!tok) return;
+        if (/^\s+$/.test(tok)) { p.append(' '); return; }
+        const sp = document.createElement('span');
+        sp.className = 'w';
+        sp.textContent = tok;
+        const idx = words.length;
+        sp.dataset.i = idx;
+        words.push(sp);
+        wordChar.push(chars.length);
+        for (const ch of norm(tok)) { chars.push(ch); charWord.push(idx); }
+        p.append(sp);
+      });
     });
+    if (words.length > before) lineStarts.push(before); // 메모뿐인 줄은 줄 넘기기에서 건너뜀
     t.append(p);
   });
 }
@@ -174,6 +214,34 @@ function jumpToWord(i) {
   i = Math.max(0, Math.min(words.length - 1, i));
   cpos = wordChar[i] ?? 0;
   setWord(i);
+}
+
+// ---------- 페이지 모드 ----------
+let pages = [], page = 0; // pages: [첫 줄 번호, 끝 줄 번호]
+function computePages() {
+  const keep = pages[page]?.[0] ?? 0;
+  lineEls.forEach(p => p.hidden = false);
+  const avail = $('scroller').clientHeight * 0.72; // 위아래 여백 빼고 남는 높이
+  pages = [];
+  let start = 0, h = 0;
+  lineEls.forEach((p, i) => {
+    const ph = p.offsetHeight + parseFloat(getComputedStyle(p).marginBottom);
+    if (i > start && h + ph > avail) { pages.push([start, i - 1]); start = i; h = 0; }
+    h += ph;
+  });
+  if (lineEls.length) pages.push([start, lineEls.length - 1]);
+  page = Math.max(0, pages.findIndex(([a, b]) => keep >= a && keep <= b));
+  showPage();
+}
+function showPage() {
+  const [a, b] = pages[page] || [0, -1];
+  lineEls.forEach((p, i) => p.hidden = i < a || i > b);
+  $('scroller').scrollTop = 0;
+  status(`페이지 ${page + 1} / ${pages.length}`);
+}
+function goPage(d) {
+  page = Math.max(0, Math.min(pages.length - 1, page + d));
+  showPage();
 }
 
 // ---------- 음성 → 대본 위치 맞추기 ----------
@@ -210,30 +278,67 @@ function match(heard) {
 }
 
 // ---------- 음성 명령: "다음 줄" ----------
-const CMD_NEXT = '다음줄';
-let cmdDone = 0;     // 이번 인식 세션에서 이미 처리한 "다음 줄" 횟수
-let ignoreUntil = 0; // 명령어까지의 글자는 대본 맞추기에서 제외
+// 인식기가 "다음 줄"을 비슷한 소리로 적는 경우까지 받아 줌
+const CMD_NEXT = ['다음줄', '다음쭐', '다음주', '다음중', '다음출', '다음절', '다음졸', '담줄', '넘겨', '넘어가', '너머가', '다음페이지', '다음장'];
+let cmdHit = new Set(); // 이번 인식 세션에서 이미 명령을 처리한 결과 번호
+let ignoreUntil = 0;    // 명령어까지의 글자는 대본 맞추기에서 제외
 
 function nextLine() {
   const i = lineStarts.find(s => s > curWord);
   if (i != null) jumpToWord(i);
 }
-
-function onHeard(s) {
-  const h = norm(s);
-  let count = 0, at = -1, k = -1;
-  while ((k = h.indexOf(CMD_NEXT, k + 1)) !== -1) { count++; at = k + CMD_NEXT.length; }
-  if (count > cmdDone) {
-    for (let n = cmdDone; n < count; n++) nextLine();
-    ignoreUntil = at;
-    status('⏭ 다음 줄');
-  } else if (h.length > ignoreUntil) {
-    status(s.slice(-28));
-  }
-  cmdDone = count;
-  match(h.slice(ignoreUntil).slice(-60));
+function prevLine() {
+  const cur = [...lineStarts].reverse().find(s => s <= curWord) ?? 0;
+  const i = curWord - cur > 1 ? cur : ([...lineStarts].reverse().find(s => s < cur) ?? 0);
+  jumpToWord(i);
 }
-function resetHeard() { cmdDone = 0; ignoreUntil = 0; }
+
+// 대본의 바로 앞부분에 같은 말이 있으면(실제로 대본을 읽는 중이면) 명령으로 보지 않음
+function inScriptAhead(cmd) {
+  if (isPage()) { // 페이지 모드: 지금 화면에 같은 말이 있으면 대본 읽는 중으로 봄
+    const [a, b] = pages[page] || [0, -1];
+    return norm(lineEls.slice(a, b + 1).map(p => p.textContent).join('')).includes(cmd);
+  }
+  return chars.slice(Math.max(0, cpos - 4), cpos + 40).join('').includes(cmd);
+}
+const CMD_PREV = ['이전줄', '이정줄', '앞줄', '다시읽기', '이전페이지', '이전장'];
+// 명령을 찾으면 {end: 명령 끝 위치, dir: 1(다음)/-1(이전)}, 없으면 null
+function findCmd(text) {
+  for (const [list, dir] of [[CMD_NEXT, 1], [CMD_PREV, -1]])
+    for (const c of list) {
+      const k = text.lastIndexOf(c);
+      if (k !== -1 && !inScriptAhead(c)) return { end: k + c.length, dir };
+    }
+  return null;
+}
+
+// results: [{alts:[문장, 대안...]}] — 인식기가 준 결과들
+function onHeard(results) {
+  let full = '', fired = 0;
+  results.forEach((r, i) => {
+    const main = norm(r.alts[0]);
+    if (!cmdHit.has(i)) {
+      // 1순위 문장과 다른 후보 문장들까지 모두 확인
+      let hit = findCmd(main);
+      if (!hit) for (const a of r.alts.slice(1)) {
+        const h2 = findCmd(norm(a));
+        if (h2) { hit = { end: main.length, dir: h2.dir }; break; }
+      }
+      if (hit) {
+        cmdHit.add(i);
+        goLine(hit.dir);
+        ignoreUntil = full.length + hit.end;
+        fired = hit.dir;
+      }
+    }
+    full += main;
+  });
+  if (isPage()) return; // 페이지 모드는 명령으로만 넘김
+  const raw = results.map(r => r.alts[0]).join('');
+  if (!fired && full.length > ignoreUntil) status(raw.slice(-28));
+  match(full.slice(ignoreUntil).slice(-60));
+}
+function resetHeard() { cmdHit = new Set(); ignoreUntil = 0; }
 
 // ---------- 음성 인식 ----------
 let rec = null, playing = false;
@@ -245,16 +350,18 @@ function startRec() {
   rec.lang = $('lang').value;
   rec.continuous = true;
   rec.interimResults = true;
+  rec.maxAlternatives = 3;
   rec.onresult = e => {
-    let s = '';
-    for (let i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
-    onHeard(s);
+    const rs = [];
+    for (let i = 0; i < e.results.length; i++)
+      rs.push({ alts: Array.from(e.results[i], a => a.transcript) });
+    onHeard(rs);
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { status('마이크 권한이 거부됨'); stop(); }
     else if (e.error === 'network') status('네트워크 오류 (음성 인식은 인터넷 필요)');
   };
-  rec.onend = () => { resetHeard(); if (playing && $('mode').value === 'voice') { try { rec.start(); } catch {} } };
+  rec.onend = () => { resetHeard(); if (playing && $('mode').value !== 'auto') { try { rec.start(); } catch {} } };
   resetHeard();
   try { rec.start(); status('듣는 중…'); } catch {}
 }
@@ -262,8 +369,9 @@ function startRec() {
 function play() {
   playing = true;
   $('play').textContent = '⏸ 일시정지';
-  $('dot').classList.toggle('on', $('mode').value === 'voice');
-  if ($('mode').value === 'voice') startRec(); else status('자동 스크롤 중');
+  const listen = $('mode').value !== 'auto'; // 음성 인식·페이지 모드는 마이크로 들음
+  $('dot').classList.toggle('on', listen);
+  if (listen) startRec(); else status('자동 스크롤 중');
 }
 function stop() {
   playing = false;
@@ -279,21 +387,39 @@ const sc = $('scroller');
 let last = performance.now(), autoPos = 0;
 function lineY() { return innerHeight * $('line').value / 100; }
 
+// 읽는 줄(점선)에 걸려 있는 단어 번호
+function wordAtLine() {
+  const y = sc.scrollTop + lineY();
+  let lo = 0, hi = words.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (words[m].offsetTop <= y) lo = m; else hi = m - 1; }
+  return lo;
+}
+
+// 음성 모드에서 휠/터치로 직접 스크롤하면 그동안은 화면을 끌어당기지 않고,
+// 스크롤을 멈추면 점선에 걸린 단어부터 다시 따라감
+let manual = false, manualT = null;
+function userScrolled() {
+  if ($('mode').value !== 'voice' || $('prompter').hidden) return;
+  manual = true;
+  clearTimeout(manualT);
+  manualT = setTimeout(() => { manual = false; jumpToWord(wordAtLine()); }, 700);
+}
+sc.addEventListener('wheel', userScrolled, { passive: true });
+sc.addEventListener('touchmove', userScrolled, { passive: true });
+
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!$('prompter').hidden && words.length) {
     if ($('mode').value === 'voice') {
+      if (manual) { requestAnimationFrame(frame); return; }
       const w = words[curWord];
       const target = w.offsetTop + w.offsetHeight / 2 - lineY();
       sc.scrollTop += (target - sc.scrollTop) * Math.min(1, dt * 4);
-    } else if (playing) {
+    } else if (playing && $('mode').value === 'auto') {
       autoPos += $('speed').value * dt * (parseFloat($('fs').value) / 60);
       sc.scrollTop = autoPos;
       // 읽는 줄에 걸린 단어 표시
-      const y = sc.scrollTop + lineY();
-      let i = curWord;
-      while (i < words.length - 1 && words[i + 1].offsetTop <= y) i++;
-      while (i > 0 && words[i].offsetTop > y) i--;
+      const i = wordAtLine();
       if (i !== curWord) setWord(i);
     }
   }
@@ -307,6 +433,14 @@ function applyLook() {
   $('guide').style.top = ($('flipv').checked ? innerHeight - lineY() : lineY()) + 'px';
   sc.classList.toggle('mirror', $('mirror').checked);
   sc.classList.toggle('flipv', $('flipv').checked);
+  // 진행 화면 버튼 상태 맞추기
+  $('tMirror').classList.toggle('on', $('mirror').checked);
+  $('tFlip').classList.toggle('on', $('flipv').checked);
+  $('speedBox').hidden = $('mode').value !== 'auto'; // 속도는 자동 스크롤 모드에서만 의미 있음
+  $('speedVal').textContent = '속도 ' + $('speed').value;
+  // 페이지 모드: 글자 크기·화면 크기가 바뀌면 페이지를 다시 나눔
+  $('prompter').classList.toggle('paged', isPage());
+  if (isPage() && !$('prompter').hidden && lineEls.length) computePages();
 }
 
 // ---------- 화면 전환 / 조작 ----------
@@ -316,21 +450,43 @@ $('go').onclick = () => {
   $('editor').hidden = true; $('prompter').hidden = false;
   applyLook();
   curWord = 0; jumpToWord(0);
-  sc.scrollTop = 0; autoPos = 0;
-  status($('mode').value === 'voice' ? 'Space 또는 ▶ 를 누르고 읽기 시작' : 'Space 또는 ▶ 로 시작');
+  syncAuto(); sc.scrollTop = autoPos; // 첫 단어를 읽는 줄에 맞춰 시작
+  if (isPage()) status(`페이지 1 / ${pages.length} · ▶ 누르고 "다음 줄"·"넘어가"로 넘기기`);
+  else status($('mode').value === 'voice' ? 'Space 또는 ▶ 를 누르고 읽기 시작' : 'Space 또는 ▶ 로 시작');
 };
 $('back').onclick = () => { stop(); $('prompter').hidden = true; $('editor').hidden = false; };
 $('play').onclick = toggle;
-$('restart').onclick = () => { jumpToWord(0); autoPos = 0; sc.scrollTop = 0; };
+$('restart').onclick = () => {
+  if (isPage()) { page = 0; showPage(); return; }
+  jumpToWord(0); syncAuto(); sc.scrollTop = autoPos;
+};
 const font = d => { $('fs').value = Math.max(28, Math.min(140, +$('fs').value + d)); applyLook(); save(); };
 $('smaller').onclick = () => font(-6);
 $('bigger').onclick = () => font(6);
-$('text').addEventListener('click', e => {
+const speed = d => { $('speed').value = Math.max(10, Math.min(300, +$('speed').value + d)); applyLook(); save(); };
+$('slower').onclick = () => speed(-10);
+$('faster').onclick = () => speed(10);
+const flip = id => { $(id).checked = !$(id).checked; applyLook(); save(); };
+$('tMirror').onclick = () => flip('mirror');
+$('tFlip').onclick = () => flip('flipv');
+// 버튼 클릭 후 포커스가 남아 Space/Enter가 버튼을 또 누르는 일 방지
+$('bar').addEventListener('mouseup', () => document.activeElement?.blur());
+function syncAuto() { const w = words[curWord]; if (w) autoPos = w.offsetTop + w.offsetHeight / 2 - lineY(); }
+function goLine(dir) {
+  if (isPage()) { goPage(dir); return; }
+  dir > 0 ? nextLine() : prevLine(); syncAuto(); status(dir > 0 ? '⏭ 다음 줄' : '⏮ 이전 줄');
+}
+
+// 마우스를 리모컨처럼: 단어 클릭 = 그 위치로, 빈 곳 클릭 = 다음 줄,
+// 빈 곳 더블클릭 = 이전 줄 (폰용), 오른쪽 클릭 = 이전 줄
+let clickT = null;
+sc.addEventListener('click', e => {
   const i = e.target.dataset?.i;
-  if (i == null) return;
-  jumpToWord(+i);
-  autoPos = words[+i].offsetTop - lineY();
+  if (i != null && !isPage()) { jumpToWord(+i); syncAuto(); return; } // 페이지 모드는 어디를 눌러도 넘기기
+  if (clickT) { clearTimeout(clickT); clickT = null; goLine(-1); return; } // 두 번째 클릭
+  clickT = setTimeout(() => { clickT = null; goLine(1); }, 300);           // 한 번만 누르면 다음 줄
 });
+sc.addEventListener('contextmenu', e => { e.preventDefault(); goLine(-1); });
 // 자동 모드에서 휠로 직접 스크롤하면 위치 반영
 sc.addEventListener('wheel', () => { if ($('mode').value === 'auto') requestAnimationFrame(() => autoPos = sc.scrollTop); }, { passive: true });
 addEventListener('resize', applyLook);
@@ -338,16 +494,22 @@ addEventListener('resize', applyLook);
 addEventListener('keydown', e => {
   if ($('prompter').hidden) return;
   const voice = $('mode').value === 'voice';
+  if (isPage() && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); goLine(e.key === 'ArrowDown' ? 1 : -1); return; }
   switch (e.key) {
     case ' ': e.preventDefault(); toggle(); break;
     case 'Escape': $('back').click(); break;
     case 'Home': $('restart').click(); break;
     case '+': case '=': font(6); break;
     case '-': case '_': font(-6); break;
+    // 발판 스위치·프레젠터·블루투스 셀카 리모컨(볼륨 키)·이어폰 버튼(미디어 키)도 여기로 들어옴
+    case 'ArrowRight': case 'PageDown': case 'Enter': case 'AudioVolumeUp': case 'MediaTrackNext':
+      e.preventDefault(); goLine(1); break;
+    case 'ArrowLeft': case 'PageUp': case 'Backspace': case 'AudioVolumeDown': case 'MediaTrackPrevious':
+      e.preventDefault(); goLine(-1); break;
     case 'ArrowDown': e.preventDefault();
-      if (voice) jumpToWord(curWord + 3); else { $('speed').value = +$('speed').value + 10; save(); } break;
+      if (voice) jumpToWord(curWord + 3); else speed(10); break;
     case 'ArrowUp': e.preventDefault();
-      if (voice) jumpToWord(curWord - 3); else { $('speed').value = +$('speed').value - 10; save(); } break;
+      if (voice) jumpToWord(curWord - 3); else speed(-10); break;
   }
 });
 
