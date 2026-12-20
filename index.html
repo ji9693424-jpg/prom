@@ -223,7 +223,11 @@ function computePages() {
   const keep = pages[page]?.[0] ?? 0;
   words.forEach(w => w.hidden = false);
   lineEls.forEach(p => p.hidden = false);
-  const avail = $('scroller').clientHeight * 0.64; // 위아래 여백·문단 간격 빼고 남는 높이
+  // 위아래 여백을 똑같이 잡음 (상하 반전해도 버튼 줄·시그니처에 안 가리게), 버튼 줄 높이만큼은 꼭 비움
+  const H = $('scroller').clientHeight;
+  const reserve = Math.max(H * 0.12, $('bar').offsetHeight + 40);
+  $('text').style.paddingTop = $('text').style.paddingBottom = reserve + 'px';
+  const avail = H - 2 * reserve - parseFloat($('fs').value) * 0.6; // 문단 간격만큼 더 여유
   pages = [];
   let start = 0, top0 = words[0]?.offsetTop ?? 0, prevTop = -1;
   words.forEach((w, i) => {
@@ -449,6 +453,7 @@ function applyLook() {
   $('speedVal').textContent = '속도 ' + $('speed').value;
   // 페이지 모드: 글자 크기·화면 크기가 바뀌면 페이지를 다시 나눔
   $('prompter').classList.toggle('paged', isPage());
+  if (!isPage()) $('text').style.paddingTop = $('text').style.paddingBottom = '';
   if (isPage() && !$('prompter').hidden && lineEls.length) computePages();
 }
 
