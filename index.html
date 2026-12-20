@@ -84,7 +84,8 @@
   <p class="help">
     Chrome 또는 Edge에서 열어 주세요 (음성 인식은 이 두 브라우저만 지원). 처음 시작할 때 마이크 권한을 허용해야 합니다.<br>
     프롬프터 화면 단축키: <kbd>Space</kbd> 시작/일시정지 · <kbd>↑</kbd><kbd>↓</kbd> 위치 수동 조정(자동 모드는 속도) ·
-    <kbd>+</kbd><kbd>-</kbd> 글자 크기 · <kbd>Home</kbd> 처음으로 · <kbd>Esc</kbd> 편집으로 · 단어를 클릭하면 그 위치로 이동
+    <kbd>+</kbd><kbd>-</kbd> 글자 크기 · <kbd>Home</kbd> 처음으로 · <kbd>Esc</kbd> 편집으로 · 단어를 클릭하면 그 위치로 이동<br>
+    음성 명령: 읽다가 <b>"다음 줄"</b>이라고 말하면 다음 줄 첫머리로 바로 넘어갑니다
   </p>
 </div>
 
@@ -130,16 +131,18 @@ let words = [];      // span 요소들
 let chars = [];      // 정규화된 대본 글자 배열 (공백·문장부호 제거)
 let charWord = [];   // 글자 위치 → 단어 번호
 let wordChar = [];   // 단어 번호 → 첫 글자 위치
+let lineStarts = []; // 각 줄(문단)의 첫 단어 번호
 let cpos = 0;        // 다음에 읽을 글자 위치
 let curWord = 0;
 
 function build() {
   const t = $('text');
   t.innerHTML = '';
-  words = []; chars = []; charWord = []; wordChar = [];
+  words = []; chars = []; charWord = []; wordChar = []; lineStarts = [];
   $('script').value.split('\n').forEach(line => {
     const p = document.createElement('p');
     if (!line.trim()) p.innerHTML = '&nbsp;';
+    else lineStarts.push(words.length);
     line.split(/(\s+)/).forEach(tok => {
       if (!tok) return;
       if (/^\s+$/.test(tok)) { p.append(' '); return; }
@@ -206,6 +209,32 @@ function match(heard) {
   }
 }
 
+// ---------- 음성 명령: "다음 줄" ----------
+const CMD_NEXT = '다음줄';
+let cmdDone = 0;     // 이번 인식 세션에서 이미 처리한 "다음 줄" 횟수
+let ignoreUntil = 0; // 명령어까지의 글자는 대본 맞추기에서 제외
+
+function nextLine() {
+  const i = lineStarts.find(s => s > curWord);
+  if (i != null) jumpToWord(i);
+}
+
+function onHeard(s) {
+  const h = norm(s);
+  let count = 0, at = -1, k = -1;
+  while ((k = h.indexOf(CMD_NEXT, k + 1)) !== -1) { count++; at = k + CMD_NEXT.length; }
+  if (count > cmdDone) {
+    for (let n = cmdDone; n < count; n++) nextLine();
+    ignoreUntil = at;
+    status('⏭ 다음 줄');
+  } else if (h.length > ignoreUntil) {
+    status(s.slice(-28));
+  }
+  cmdDone = count;
+  match(h.slice(ignoreUntil).slice(-60));
+}
+function resetHeard() { cmdDone = 0; ignoreUntil = 0; }
+
 // ---------- 음성 인식 ----------
 let rec = null, playing = false;
 function status(msg) { $('heard').textContent = msg; }
@@ -219,14 +248,14 @@ function startRec() {
   rec.onresult = e => {
     let s = '';
     for (let i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
-    status(s.slice(-28) || '듣는 중…');
-    match(s.slice(-60));
+    onHeard(s);
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { status('마이크 권한이 거부됨'); stop(); }
     else if (e.error === 'network') status('네트워크 오류 (음성 인식은 인터넷 필요)');
   };
-  rec.onend = () => { if (playing && $('mode').value === 'voice') { try { rec.start(); } catch {} } };
+  rec.onend = () => { resetHeard(); if (playing && $('mode').value === 'voice') { try { rec.start(); } catch {} } };
+  resetHeard();
   try { rec.start(); status('듣는 중…'); } catch {}
 }
 
